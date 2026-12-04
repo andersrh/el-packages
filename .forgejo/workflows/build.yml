@@ -1,0 +1,178 @@
+name: Build upstream packages for EL10
+
+on:
+  schedule:
+    - cron: '30 4 * * *'
+  push:
+    paths:
+      - 'ci/**'
+      - 'packages/**'
+      - '.forgejo/workflows/build.yml'
+  workflow_dispatch:
+
+env:
+  MOCK_CONFIG: alma+epel-10-x86_64
+  MOCK_ROOT: el-packages
+  RPM_GROUP: el-packages
+  EL_DIST: .el10
+
+jobs:
+  build:
+    runs-on: almalinux-10
+    timeout-minutes: 240
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          dnf install -y epel-release
+          dnf install -y rpm-build rpmdevtools mock curl python3 python3-rpm
+
+      - name: Check upstream versions and registry state
+        id: plan
+        env:
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
+          FORGEJO_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+        run: |
+          mkdir -p build/upstream-specs
+          bash ci/package-plan.sh \
+            "${{ github.server_url }}" "${{ github.repository_owner }}" \
+            "$FORCE" "$EL_DIST" \
+            "$GITHUB_WORKSPACE/build/plan.txt" \
+            "$GITHUB_WORKSPACE/build/upstream-specs" \
+            packages/*
+
+          count="$(wc -l < "$GITHUB_WORKSPACE/build/plan.txt")"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" -eq 0 ]; then
+            echo "all packages are up to date"
+          else
+            echo "planned builds:"
+            cat "$GITHUB_WORKSPACE/build/plan.txt"
+          fi
+
+      - name: Build SRPMs
+        if: steps.plan.outputs.count != '0'
+        run: |
+          bash ci/build-srpms.sh \
+            "$GITHUB_WORKSPACE/build/plan.txt" \
+            "$GITHUB_WORKSPACE/build/prepared" \
+            "$GITHUB_WORKSPACE/build/srpm-plan.txt" \
+            "$EL_DIST"
+          cat "$GITHUB_WORKSPACE/build/srpm-plan.txt"
+
+      - name: Enable swap
+        if: steps.plan.outputs.count != '0'
+        continue-on-error: true
+        run: |
+          for i in 0 1 2 3; do [ -b /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done
+          fallocate -l 8G /swapfile.img || truncate -s 8G /swapfile.img
+          chmod 600 /swapfile.img
+          dev=$(losetup -f --show /swapfile.img)
+          chmod 600 "$dev"
+          mkswap "$dev"
+          swapon "$dev"
+          echo "$dev" > /tmp/swap.dev
+          swapon --show
+          free -m
+
+      - name: Configure mock
+        if: steps.plan.outputs.count != '0'
+        run: |
+          usermod -aG mock "$(whoami)" || true
+          cat > /etc/mock/${MOCK_ROOT}.cfg <<MOCKEOF
+          include('/etc/mock/${MOCK_CONFIG}.cfg')
+          config_opts['root'] = '${MOCK_ROOT}'
+          config_opts['rpmbuild_networking'] = True
+          config_opts['use_host_resolv'] = True
+          config_opts['print_main_output'] = True
+          config_opts['dnf4_common_opts'] += ['--setopt=tsflags=nocaps']
+          config_opts['dnf5_common_opts'] += ['--setopt=tsflags=nocaps']
+          config_opts['macros']['%_smp_mflags'] = '-j$(nproc)'
+          MOCKEOF
+          sed -i 's/^          //' /etc/mock/${MOCK_ROOT}.cfg
+
+      - name: Build binary RPMs with mock
+        if: steps.plan.outputs.count != '0'
+        run: |
+          mock --root "$MOCK_ROOT" --scrub=all || true
+          mock --root "$MOCK_ROOT" --init
+          mkdir -p "$HOME/mock-results"
+
+          ( while sleep 300; do echo "[heartbeat $(date +%T)] $(uptime | sed 's/.*load/load/') | $(free -m | awk '/Mem:/{print "mem used "$3"/"$2" MB"}')"; done ) &
+          HEARTBEAT_PID=$!
+          trap 'kill $HEARTBEAT_PID 2>/dev/null || true' EXIT
+
+          while IFS='|' read -r package srpm nvr; do
+            [ -n "$package" ] || continue
+            echo "building $package $nvr"
+            result_dir="$HOME/mock-results/$package"
+            mkdir -p "$result_dir"
+            mock --root "$MOCK_ROOT" \
+              --resultdir "$result_dir" \
+              --rebuild "$srpm"
+            rpm_count="$(find "$result_dir" -name '*.rpm' ! -name '*.src.rpm' | wc -l)"
+            if [ "$rpm_count" -eq 0 ]; then
+              echo "ERROR: mock produced no binary RPMs for $package" >&2
+              exit 1
+            fi
+            ls -la "$result_dir"
+          done < "$GITHUB_WORKSPACE/build/srpm-plan.txt"
+
+      - name: Show build failure details
+        if: failure()
+        run: |
+          for log in "$HOME"/mock-results/*/build.log "$HOME"/mock-results/*/root.log; do
+            [ -f "$log" ] || continue
+            echo "===== tail of $log ====="
+            tail -n 150 "$log"
+          done
+
+      - name: Sign RPMs
+        if: steps.plan.outputs.count != '0'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: bash ci/sign-rpms.sh "$HOME/mock-results"
+
+      - name: Upload to Forgejo RPM registry
+        if: steps.plan.outputs.count != '0'
+        env:
+          FORGEJO_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+        run: |
+          count=0
+          while IFS= read -r rpm; do
+            [ -n "$rpm" ] || continue
+            echo "uploading $(basename "$rpm")"
+            curl --fail-with-body --silent --show-error \
+              --user "${{ github.repository_owner }}:${FORGEJO_TOKEN}" \
+              --upload-file "$rpm" \
+              "${{ github.server_url }}/api/packages/${{ github.repository_owner }}/rpm/${RPM_GROUP}/upload"
+            count=$((count + 1))
+          done < <(find "$HOME/mock-results" -name '*.rpm' ! -name '*.src.rpm' | sort)
+          if [ "$count" -eq 0 ]; then
+            echo "ERROR: no binary RPMs found to upload" >&2
+            exit 1
+          fi
+          echo "uploaded $count RPM(s)"
+
+      - name: Link packages to this repository
+        if: success()
+        env:
+          FORGEJO_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+        run: |
+          for package_dir in packages/*; do
+            [ -d "$package_dir" ] || continue
+            package="$(basename "$package_dir")"
+            python3 ci/link-package.py \
+              "${{ github.server_url }}" "${{ github.repository_owner }}" \
+              rpm "$package" "${GITHUB_REPOSITORY##*/}" --missing-ok
+          done
+
+      - name: Clean up
+        if: always()
+        run: |
+          if [ -f /tmp/swap.dev ]; then swapoff "$(cat /tmp/swap.dev)" || true; losetup -d "$(cat /tmp/swap.dev)" || true; fi
+          if [ -f /tmp/gnupghome.path ]; then rm -rf "$(cat /tmp/gnupghome.path)" /tmp/gnupghome.path; fi
+          rm -rf ~/mock-results build /swapfile.img /tmp/swap.dev ~/.rpmmacros
