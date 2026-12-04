@@ -90,6 +90,11 @@ A manual workflow run forces rebuilds. Rebuilds of an unchanged upstream NVR
 get a numeric suffix before `.el10` (for example `1.1.5-1.1.el10`) so they do
 not collide with the already-published build.
 
+The build plan checks the public Forgejo package API without credentials.
+The package write token is only set for uploads and package linking. The
+build and publishing steps still share a runner, so this does not isolate
+publishing from code that can modify the runner environment during a build.
+
 The workflow needs these repository secrets:
 
 - `PACKAGE_TOKEN` - Forgejo token with package write permission

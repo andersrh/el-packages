@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install build tools
         run: |
@@ -33,10 +35,9 @@ jobs:
         id: plan
         env:
           FORCE: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
-          FORGEJO_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
         run: |
           mkdir -p build/upstream-specs
-          bash ci/package-plan.sh \
+          env -u FORGEJO_TOKEN -u GITHUB_TOKEN bash ci/package-plan.sh \
             "${{ github.server_url }}" "${{ github.repository_owner }}" \
             "$FORCE" "$EL_DIST" \
             "$GITHUB_WORKSPACE/build/plan.txt" \
