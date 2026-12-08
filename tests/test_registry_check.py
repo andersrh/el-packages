@@ -54,6 +54,14 @@ class RegistryCheckTests(unittest.TestCase):
             (False, "", "1.1.6-1.el10", "registry-newer"),
         )
 
+
+    def test_changed_dist_builds_even_if_old_forced_rebuild_is_newer(self):
+        entries = [entry("mpv", "0.40.0-2.1.el10_3")]
+        self.assertEqual(
+            registry_check.decide("mpv", "0.40.0-2.el10_4", "false", entries, ".el10_4"),
+            (True, "", "0.40.0-2.1.el10_3", "dist-changed"),
+        )
+
     def test_subpackages_are_ignored(self):
         entries = [entry("scx-scheds-devel", "1.1.5-1.el10")]
         self.assertEqual(

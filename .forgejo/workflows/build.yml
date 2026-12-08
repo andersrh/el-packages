@@ -94,6 +94,33 @@ jobs:
           MOCKEOF
           sed -i 's/^          //' /etc/mock/${MOCK_ROOT}.cfg
 
+          extra_repos="$GITHUB_WORKSPACE/build/mock-extra-repos.conf"
+          : > "$extra_repos"
+          while IFS='|' read -r package spec nvr buildid package_dir package_dist; do
+            [ -n "$package" ] || continue
+            if [ -f "$package_dir/mock.repo" ]; then
+              echo "adding mock repository from $package_dir/mock.repo"
+              cat "$package_dir/mock.repo" >> "$extra_repos"
+              echo >> "$extra_repos"
+            fi
+          done < "$GITHUB_WORKSPACE/build/plan.txt"
+
+          if [ -s "$extra_repos" ]; then
+            python3 - "$extra_repos" "/etc/mock/${MOCK_ROOT}.cfg" <<'PY'
+          import sys
+
+          repo_file, mock_config = sys.argv[1:]
+          with open(repo_file, encoding="utf-8") as f:
+              repos = f.read()
+          with open(mock_config, "a", encoding="utf-8") as f:
+              f.write("\nconfig_opts['dnf.conf'] += \"\"\"\n")
+              f.write(repos)
+              if not repos.endswith("\n"):
+                  f.write("\n")
+              f.write("\"\"\"\n")
+          PY
+          fi
+
       - name: Build binary RPMs with mock
         if: steps.plan.outputs.count != '0'
         run: |

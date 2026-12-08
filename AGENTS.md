@@ -17,4 +17,7 @@ The workflow shell snippets can also be syntax-checked by extracting each
 Package-specific downstream changes belong in `packages/<name>/patch-spec.py`
 and should fail loudly if their upstream spec anchor changes. Do not vendor or
 manually edit upstream spec files in `packages/`; CI downloads them fresh from
-the URL in `upstream.env`.
+the direct URL or EPEL dist-git configuration in `upstream.env`.
+
+Patch scripts run during package planning, before registry comparison, because they can
+change the candidate NVR.

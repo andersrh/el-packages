@@ -1,0 +1,21 @@
+[xlibre-xserver]
+name=XLibre X server COPR
+baseurl=https://download.copr.fedorainfracloud.org/results/@xlibre/xlibre-xserver/rhel+epel-10-$basearch/
+type=rpm-md
+skip_if_unavailable=True
+gpgcheck=1
+gpgkey=https://download.copr.fedorainfracloud.org/results/@xlibre/xlibre-xserver/pubkey.gpg
+repo_gpgcheck=0
+enabled=1
+enabled_metadata=1
+
+[alma-devel]
+name=AlmaLinux 10 - Devel (buildroot-only packages)
+baseurl=https://repo.almalinux.org/almalinux/$releasever/devel/$basearch/os/
+type=rpm-md
+skip_if_unavailable=False
+gpgcheck=1
+gpgkey=file:///usr/share/distribution-gpg-keys/alma/RPM-GPG-KEY-AlmaLinux-10
+repo_gpgcheck=0
+enabled=1
+enabled_metadata=1

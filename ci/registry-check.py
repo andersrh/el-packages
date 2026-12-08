@@ -111,6 +111,9 @@ def decide(package_name, upstream_nvr, force, entries, dist):
     if latest is None:
         return True, "", "", "not-published"
 
+    if not latest.endswith(dist):
+        return True, "", latest, "dist-changed"
+
     comparison = compare_nvrs(upstream_nvr, latest)
     if comparison > 0:
         return True, "", latest, "upstream-newer"
