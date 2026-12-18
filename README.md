@@ -100,10 +100,12 @@ manually. For each directory under `packages/` it:
 2. compares the resulting candidate NVR with the newest NVR in the Forgejo RPM
    registry,
 3. builds only packages whose upstream NVR is newer, using mock's
-   `alma+epel-10-x86_64` chroot,
-4. signs the resulting RPMs,
-5. uploads them to the `el-packages` RPM registry group, and
-6. links the managed packages to this git repository's Packages tab.
+   `alma+epel-10-x86_64` chroot and explicitly passing each package's dist
+   macro into the binary build,
+4. verifies that the main binary RPM has exactly the planned NVR,
+5. signs the resulting RPMs,
+6. uploads them to the `el-packages` RPM registry group, and
+7. links the managed packages to this git repository's Packages tab.
 
 A manual workflow run forces rebuilds. Rebuilds of an unchanged upstream NVR
 get a numeric suffix before the dist tag (for example `1.1.5-1.1.el10`) so

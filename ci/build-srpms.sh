@@ -6,7 +6,7 @@
 # Input plan lines:
 #   package|prepared-spec-path|candidate-nvr|buildid|package-dir|dist
 # Output lines:
-#   package|srpm-path|final-nvr
+#   package|srpm-path|final-nvr|dist
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
@@ -57,5 +57,5 @@ while IFS='|' read -r package upstream_spec upstream_nvr buildid source_package_
     exit 1
   fi
 
-  printf '%s|%s|%s\n' "$package" "${srpms[0]}" "$final_nvr" >> "$srpm_plan"
+  printf '%s|%s|%s|%s\n' "$package" "${srpms[0]}" "$final_nvr" "$package_dist" >> "$srpm_plan"
 done < "$plan_file"

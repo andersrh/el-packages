@@ -62,6 +62,23 @@ class RegistryCheckTests(unittest.TestCase):
             (True, "", "0.40.0-2.1.el10_3", "dist-changed"),
         )
 
+    def test_dist_without_minor_does_not_satisfy_minor_candidate(self):
+        entries = [entry("mpv", "0.40.0-2.el10")]
+        self.assertEqual(
+            registry_check.decide("mpv", "0.40.0-2.el10_3", "false", entries, ".el10_3"),
+            (True, "", "0.40.0-2.el10", "dist-changed"),
+        )
+
+    def test_exact_minorred_dist_is_already_published(self):
+        entries = [
+            entry("mpv", "0.40.0-2.el10"),
+            entry("mpv", "0.40.0-2.el10_3"),
+        ]
+        self.assertEqual(
+            registry_check.decide("mpv", "0.40.0-2.el10_3", "false", entries, ".el10_3"),
+            (False, "", "0.40.0-2.el10_3", "already-published"),
+        )
+
     def test_subpackages_are_ignored(self):
         entries = [entry("scx-scheds-devel", "1.1.5-1.el10")]
         self.assertEqual(

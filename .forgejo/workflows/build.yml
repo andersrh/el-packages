@@ -132,14 +132,17 @@ jobs:
           HEARTBEAT_PID=$!
           trap 'kill $HEARTBEAT_PID 2>/dev/null || true' EXIT
 
-          while IFS='|' read -r package srpm nvr; do
+          while IFS='|' read -r package srpm nvr package_dist; do
             [ -n "$package" ] || continue
+            package_dist="${package_dist:-$EL_DIST}"
             echo "building $package $nvr"
             result_dir="$HOME/mock-results/$package"
             mkdir -p "$result_dir"
             mock --root "$MOCK_ROOT" \
               --resultdir "$result_dir" \
+              --define "dist $package_dist" \
               --rebuild "$srpm"
+            python3 ci/check-mock-results.py "$package" "$nvr" "$result_dir"
             rpm_count="$(find "$result_dir" -name '*.rpm' ! -name '*.src.rpm' | wc -l)"
             if [ "$rpm_count" -eq 0 ]; then
               echo "ERROR: mock produced no binary RPMs for $package" >&2
